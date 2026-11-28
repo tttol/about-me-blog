@@ -156,7 +156,7 @@ Lambda Web Functionsは、コンテナイメージはではなくZIPファイル
 エンドポイントについても違いがあります。
 ECSでは、ALBなどを前段に置いて、リスナーやルーティングルールを設定できます。Lambda Web Functionsでは、LambdaがHTTPSエンドポイントを提供し、実行環境内のHTTPサーバーにリクエストを転送します。ユーザーは、エンドポイントの認証方式、リビジョンごとのトラフィック配分、リクエストのレート制限を設定できます。[Web Functionsの設定](https://docs.aws.amazon.com/lambda/latest/dg/web-functions-configuration.html)
 
-| 比較項目 | Amazon ECS | Lambda Web Functions |
+| 比較項目 | ECS | Lambda Web Functions |
 | --- | --- | --- |
 | デプロイ形式 | Continaer image on the registry | ZIP on S3 |
 | トラフィックがないとき | ECS サービスに必要なタスク数を設定する。たとえば最小タスク数を 1 に設定すれば、リクエストがなくてもタスクを維持する。 | Lambda が不要な実行環境を削除する。トラフィックがなくなるとゼロまでスケールし、次のリクエストで新しい HTTP サーバーを起動する。 |
@@ -164,7 +164,7 @@ ECSでは、ALBなどを前段に置いて、リスナーやルーティング�
 
 課金体系についても大きな違いがあります。
 
-| 比較項目 | ECS on Fargate | Lambda Web Functions |
+| 比較項目 | ECS | Lambda Web Functions |
 | --- | --- | --- |
 | CPU | タスクに割り当てた vCPU に対し、アイドル時間を含むタスクの稼働時間に応じて課金される。 | 実際に使用した CPU 時間に応じて課金される。たとえば、データベースの応答を待っている間は CPU をほとんど消費しない。 |
 | メモリ | タスクに割り当てたメモリに対し、タスクの稼働時間に応じて課金される。 | 各実行環境が使用するメモリ量と、実行環境が稼働している時間に応じて課金される。リクエスト間のアイドル時間も含まれる。 |
