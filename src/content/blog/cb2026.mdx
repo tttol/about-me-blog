@@ -73,7 +73,9 @@ GraphQLもNoSQLも個人的に経験値が少なくてしんどいところが�
 ### Web functions vs Event functions
 まず、Lambda Web Functionsが発表されたのと同時期に、AWSはLambda関数を二つの名称で呼び分けるようになりました。従来のイベント駆動の関数をEvent Functionsとし、今回登場したWeb Functionsと区別するようになりました。
 
-Web Functionsでは、クライアントからリクエストが届いたらまずHTTPサーバーをコールドスタートで起動します。既に起動済みのHTTPサーバーがあればこの処理はスキップされます。その後トラフィックが一定時間発生しなかった場合、HTTPサーバーは自動でシャットダウンされます。シャットダウンまでのインターバルはユーザー側で指定することはできず、何秒経過したらシャットダウンされるのかもドキュメントから見つけることはできませんでした。
+Event Functionsでは、Lambdaが呼び出しごとにイベントをハンドラーに渡します。後続の呼び出しで同じ実行環境が再利用されることもあります。Web Functionsでは、Lambdaが実行環境内でアプリのHTTPサーバーを起動し、そのサーバーにHTTPリクエストを転送します。ひとつの実行環境で複数のリクエストを同時に処理できます。[Event Functionsの実行環境のライフサイクル](https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html)・[Web Functionsの概要](https://docs.aws.amazon.com/lambda/latest/dg/web-functions.html)
+
+Web Functionsでは、リクエストを受け付けられる実行環境があれば、起動済みのHTTPサーバーを再利用します。既存の環境だけで処理しきれない場合は、Lambdaが実行環境を追加し、新しいHTTPサーバーを起動します。トラフィックが減ると不要な環境を削除し、リクエストがない状態が続くと最終的にゼロまでスケールします。アイドル状態からシャットダウンまでの時間をユーザーが指定する設定はありません。[Web Functionsのスケーリング](https://docs.aws.amazon.com/lambda/latest/dg/web-functions-scaling.html)
 
 ```mermaid
 sequenceDiagram
@@ -89,7 +91,7 @@ sequenceDiagram
     S-->>L: Return HTTP response
     L-->>C: Return HTTPS response
 
-    opt Another request arrives while the server is ready
+    opt Another request arrives and the server has capacity
         C->>L: Send HTTPS request
         L->>S: Forward to the same server
         S-->>L: Return HTTP response
@@ -106,7 +108,7 @@ sequenceDiagram
 
 ref: https://docs.aws.amazon.com/lambda/latest/dg/web-functions-env-lifecycle.html
 
-HTTPサーバーを持つようになったとはいえ、Lambdaはサーバーレスをコンセプトにしています。サーバーを意識せずにウェブアプリをホスティングできるという意味では、サーバーレスの思想は保たれていますね。また、使いたい時だけ起動して使い終わったらシャットダウンするというのも、従来のEvent Functionsに通ずる挙動で、Lambdaらしさがあるなあと感じます。
+HTTPサーバーを動かす構成でも、実行環境の起動やスケーリングはLambdaに任せられます。この点はEvent Functionsと共通していて、Lambdaらしさがあるなあと感じます。
 
 ### Lambda Web Functions vs AWS Amplify
 #### 開発体験
@@ -117,7 +119,9 @@ AmplifyではDEV,STG,PRODごとに独立した環境を容易にAWS上に構築�
 
 LocalStackなどのモックを挟む必要もなくなるため、本番環境に近い環境で確認が可能です。また、Amplifyはインフラ側のリソース作成を自動化することでアプリ開発者がインフラリソースをほぼ気にすることなく開発に専念できることをコンセプトとしています。
 
-一方で、Lambda Web Functionsの場合はAmplifyのような環境分離は容易ではありません。基本的にはDEV,STG,PROD環境をそれぞれ自分でゼロから構築していく必要があります。
+Lambda Web Functionsでは、同じWeb Functionに検証用と本番用のエンドポイントを作り、別々のリビジョンに振り分けることができます。これでアプリのデプロイ先を分けられます。データベースやシークレットもDEV、STG、PRODで分離する場合は、環境ごとのリソースと接続先をTerraformなどで別途定義します。[Web Functionsのデプロイパターン](https://docs.aws.amazon.com/lambda/latest/dg/web-functions-deployment.html)
+
+正直、Amplifyの方が使い勝手がいいです。
 
 #### インフラ構築の作業コストは減ってきている
 前述の通りAmplifyはインフラリソースを気にすることなく、各環境の構築も容易に実施できることがメリットです。しかし、このメリットはAI台頭によって薄れてきているようにも感じます。
@@ -150,7 +154,8 @@ Lambda Web Functionsは、コンテナイメージはではなくZIPファイル
 また、前述の通り、一定時間トラフィックが発生しなかった場合アプリサーバーはシャットダウンされます。
 
 エンドポイントについても違いがあります。
-ECSであればALB等のロードバランサを前段に設置し、トラフィックをどう捌くかユーザー側が柔軟に設計することが可能ですが、Lambda Web FunctionsではWeb Functions EndpointというLambda側が用意するエンドポイントにリクエストし、それ以降のトラフィックの管理はAWS側の責任範囲となります。
+ECSでは、ALBなどを前段に置いて、リスナーやルーティングルールを設定できます。Lambda Web Functionsでは、LambdaがHTTPSエンドポイントを提供し、実行環境内のHTTPサーバーにリクエストを転送します。ユーザーは、エンドポイントの認証方式、リビジョンごとのトラフィック配分、リクエストのレート制限を設定できます。[Web Functionsの設定](https://docs.aws.amazon.com/lambda/latest/dg/web-functions-configuration.html)
+
 | 比較項目 | Amazon ECS | Lambda Web Functions |
 | --- | --- | --- |
 | デプロイ形式 | Continaer image on the registry | ZIP on S3 |
