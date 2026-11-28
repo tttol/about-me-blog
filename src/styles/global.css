@@ -56,10 +56,10 @@ h2 {
 	border-bottom: 1px solid rgba(var(--gray), 0.3);
 }
 h3 {
-	font-size: 17pt;
+	font-size: 20pt;
 }
 h4 {
-	font-size: 18pt;
+	font-size: 16pt;
 }
 h5 {
 	font-size: 1.25em;
@@ -148,10 +148,13 @@ hr {
 		font-size: 19pt;
 	}
 	h3 {
-		font-size: 14pt;
+		font-size: 17pt;
 	}
 	h4 {
-		font-size: 15pt;
+		font-size: 14pt;
+	}
+	h5 {
+		font-size: 13pt;
 	}
 }
 
