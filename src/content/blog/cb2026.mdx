@@ -30,7 +30,7 @@ import LinkCard from '../../components/LinkCard.astro';
 
 
 ## はじめに
-AWS Community Builders Advent Calendar 2026ということで、久しぶりに記事を書きます。2024年からCBsをやっていて、2024−2025は登壇・ブログ執筆をコンスタントにやってましたが、今年は色々あってあまりアウトプットできてません。
+AWS Community Builders Advent Calendar 2026ということで、久しぶりにAWSの記事を書きます。2024年からCBsをやっていて、2024−2025は登壇・ブログ執筆をコンスタントにやってましたが、今年2026年は色々あってあまりアウトプットできてません。（転職してAWSとの関わり方が変わったり、家族との時間を重視するようになったり、AI台頭によってエンジニアとしてのモチベーションやキャリアについて再考したり、いろいろと・・・）
 
 そんな中で今回取り上げるのはLambda Web Functionsです。
 
@@ -39,8 +39,7 @@ AWS Community Builders Advent Calendar 2026ということで、久しぶりに�
 
 Web Functionsを使うことで、Node.jsフレームワークで実装されたwebアプリケーションをLambda上でホスティングすることが可能になります。最初この発表を読んだ時、Lambdaってイベント駆動な関数が主戦場じゃないの？と違和感を覚えました。が、最近のLambdaはDurable FunctionsやMicroVMsなど、従来のイメージを塗り替えるような機能を多数リリースしており、これは自分の認識を改めるためにキャッチアップが必要だなあと感じた次第です。
 
-一方で、自分はAWS Amplifyを一時期よく利用しており、Amplifyで作った個人開発アプリがいくつかあります。
-Lambda Web Functionsのキャッチアップも兼ねていっちょ移行してみるか！と思い、色々試してみました。
+一方で、自分はAWS Amplifyを一時期よく利用しており、Amplifyで作った個人開発アプリがいくつかあります。Lambda Web Functionsのキャッチアップも兼ねていっちょ移行してみるか！と思い、色々試してみました。
 
 ## ASISとTOBE
 ASIS=Amplify, TOBE=Lambda Web Functionsです。まずはアーキテクチャ図で変化を見ます。
@@ -65,17 +64,21 @@ ASIS=Amplify, TOBE=Lambda Web Functionsです。まずはアーキテクチャ�
 - RDSも検討したが、AuroraDSQLが最も安価に運用できそうだったのでこちらを採用
 
 ### 総じて
-GraphQLもNoSQLも個人的に経験値が少なくてしんどいところがあったので、REST APIかつRDBMS構成にできたのは嬉しいです。
-ただし、インフラ構築を自分でやる必要が出てきたのも事実です。苦手なGraphQLかつNoSQL構成で継続運用できていたのはAmplify君がインフラ側を裏で管理してくれていたからであり、Amplifyを卒業するということはインフラ管理を自分で引き受けるということを意味します。が、正直インフラ構築のコストはAIに肩代わりさせることでかなり楽することができています。（後述）
+GraphQLもNoSQLも個人的に経験値が少なくてしんどいところがあったので、REST API && RDBMS構成にできたのは嬉しいです。
+ただし、インフラ構築を自分でやる必要が出てきたのも事実です。苦手なGraphQL && SQL構成で継続運用できていたのはAmplify君がインフラ側を裏で管理してくれていたからであり、Amplifyを卒業するということはインフラ管理を自分で引き受けるということを意味します。が、正直インフラ構築のコストはAIに肩代わりさせることでかなり楽することができています。（後述）
 
 ## Deep Dive into Lambda Web Functions
 ここからはLambda Web Functionsの詳細について深掘りしていきます。
 ### Web functions vs Event functions
-まず、Lambda Web Functionsが発表されたのと同時期に、AWSはLambda関数を二つの名称で呼び分けるようになりました。従来のイベント駆動の関数をEvent Functionsとし、今回登場したWeb Functionsと区別するようになりました。
+まず、Lambda Web Functionsが発表されたのと同時期に、AWSは従来のイベント駆動の関数をEvent Functionsとし、今回登場したWeb Functionsと区別して呼称するようになりました。
 
-Event Functionsでは、Lambdaが呼び出しごとにイベントをハンドラーに渡します。後続の呼び出しで同じ実行環境が再利用されることもあります。Web Functionsでは、Lambdaが実行環境内でアプリのHTTPサーバーを起動し、そのサーバーにHTTPリクエストを転送します。ひとつの実行環境で複数のリクエストを同時に処理できます。[Event Functionsの実行環境のライフサイクル](https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html)・[Web Functionsの概要](https://docs.aws.amazon.com/lambda/latest/dg/web-functions.html)
+Event Functionsでは、Lambdaが呼び出しごとにイベントをハンドラーに渡します。後続の呼び出しで同じ実行環境が再利用されることもあります。Web Functionsでは、Lambdaが実行環境内でアプリのHTTPサーバーを起動し、そのサーバーにHTTPリクエストを転送します。ひとつの実行環境で複数のリクエストを同時に処理できます。
 
-Web Functionsでは、リクエストを受け付けられる実行環境があれば、起動済みのHTTPサーバーを再利用します。既存の環境だけで処理しきれない場合は、Lambdaが実行環境を追加し、新しいHTTPサーバーを起動します。トラフィックが減ると不要な環境を削除し、リクエストがない状態が続くと最終的にゼロまでスケールします。アイドル状態からシャットダウンまでの時間をユーザーが指定する設定はありません。[Web Functionsのスケーリング](https://docs.aws.amazon.com/lambda/latest/dg/web-functions-scaling.html)
+ref: [Event Functionsの実行環境のライフサイクル](https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html)・[Web Functionsの概要](https://docs.aws.amazon.com/lambda/latest/dg/web-functions.html)
+
+Web Functionsでは、リクエストを受け付けられる実行環境があれば、起動済みのHTTPサーバーを再利用します。既存の環境だけで処理しきれない場合は、Lambdaが実行環境を追加し、新しいHTTPサーバーを起動します。トラフィックが減ると不要な環境を削除し、リクエストがない状態が続くと最終的にゼロまでスケールします。アイドル状態からシャットダウンまでの時間をユーザーが指定する設定はありません。
+
+ref: [Web Functionsのスケーリング](https://docs.aws.amazon.com/lambda/latest/dg/web-functions-scaling.html)
 
 ```mermaid
 sequenceDiagram
@@ -108,7 +111,7 @@ sequenceDiagram
 
 ref: https://docs.aws.amazon.com/lambda/latest/dg/web-functions-env-lifecycle.html
 
-HTTPサーバーを動かす構成でも、実行環境の起動やスケーリングはLambdaに任せられます。この点はEvent Functionsと共通していて、Lambdaらしさがあるなあと感じます。
+HTTPサーバーを動かす構成でも、実行環境の起動やスケーリングはLambdaに任せられます。この点はEvent Functionsと共通していて、サーバーのことを気にせずにアプリ開発を行えるといういわゆるサーバーレスの思想があり、Lambdaらしさがあるなあと感じるところです。
 
 ### Lambda Web Functions vs AWS Amplify
 #### 開発体験
@@ -119,9 +122,9 @@ AmplifyではDEV,STG,PRODごとに独立した環境を容易にAWS上に構築�
 
 LocalStackなどのモックを挟む必要もなくなるため、本番環境に近い環境で確認が可能です。また、Amplifyはインフラ側のリソース作成を自動化することでアプリ開発者がインフラリソースをほぼ気にすることなく開発に専念できることをコンセプトとしています。
 
-Lambda Web Functionsでは、同じWeb Functionに検証用と本番用のエンドポイントを作り、別々のリビジョンに振り分けることができます。これでアプリのデプロイ先を分けられます。データベースやシークレットもDEV、STG、PRODで分離する場合は、環境ごとのリソースと接続先をTerraformなどで別途定義します。[Web Functionsのデプロイパターン](https://docs.aws.amazon.com/lambda/latest/dg/web-functions-deployment.html)
+Lambda Web Functionsでは、同じWeb Functionに検証用と本番用のエンドポイントを作り、別々のリビジョンに振り分けることができます。これでアプリのデプロイ先を分けられます。データベースやシークレットもDEV、STG、PRODで分離する場合は、環境ごとのリソースと接続先をTerraformなどで別途定義します。
 
-正直、Amplifyの方が使い勝手がいいです。
+ref: [Web Functionsのデプロイパターン](https://docs.aws.amazon.com/lambda/latest/dg/web-functions-deployment.html)
 
 #### インフラ構築の作業コストは減ってきている
 前述の通りAmplifyはインフラリソースを気にすることなく、各環境の構築も容易に実施できることがメリットです。しかし、このメリットはAI台頭によって薄れてきているようにも感じます。
