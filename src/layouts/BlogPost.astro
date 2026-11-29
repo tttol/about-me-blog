@@ -122,12 +122,15 @@ const { title, description, pubDate, updatedDate, heroImage, slug } = Astro.prop
 		import mermaid from 'mermaid';
 		mermaid.initialize({ startOnLoad: false, theme: 'dark' });
 		const elements = document.querySelectorAll('.mermaid');
-		await Promise.all(
-			Array.from(elements).map(async (el, i) => {
+		// Mermaid's lazy-loaded diagram modules can import this entry point.
+		elements.forEach(async (el, i) => {
+			try {
 				const { svg } = await mermaid.render(`mermaid-diagram-${i}`, el.textContent.trim());
 				el.innerHTML = svg;
-			})
-		);
+			} catch (error) {
+				console.error('Failed to render Mermaid diagram', el, error);
+			}
+		});
 	</script>
 	</body>
 </html>

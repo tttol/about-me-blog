@@ -1,0 +1,186 @@
+---
+title: 'Deep Dive into Lambda Web Functions'
+description: ''
+pubDate: '2026/12/03 15:25'
+---
+
+import LinkCard from '../../components/LinkCard.astro';
+
+{/* auto-toc:start */}
+- [はじめに](#はじめに)
+- [ASISとTOBE](#asisとtobe)
+  - [ASIS](#asis)
+  - [TOBE](#tobe)
+- [Changes](#changes)
+  - [API](#api)
+  - [DB](#db)
+  - [総じて](#総じて)
+- [Deep Dive into Lambda Web Functions](#deep-dive-into-lambda-web-functions)
+  - [Web functions vs Event functions](#web-functions-vs-event-functions)
+  - [Lambda Web Functions vs AWS Amplify](#lambda-web-functions-vs-aws-amplify)
+    - [開発体験](#開発体験)
+    - [インフラ構築の作業コストは減ってきている](#インフラ構築の作業コストは減ってきている)
+  - [Lambda Web Functions vs ECS](#lambda-web-functions-vs-ecs)
+- [雑感](#雑感)
+{/* auto-toc:end */}
+
+---
+
+この記事は[AWS Community Builders Advent Calendar 2026](https://qiita.com/advent-calendar/2026/aws-community-builders)のシリーズ1の3日目の記事です。
+
+
+## はじめに
+AWS Community Builders Advent Calendar 2026ということで、久しぶりにAWSの記事を書きます。2024年からCBsをやっていて、2024−2025は登壇・ブログ執筆をコンスタントにやってましたが、今年2026年は色々あってあまりアウトプットできてません。（転職してAWSとの関わり方が変わったり、家族との時間を重視するようになったり、AI台頭によってエンジニアとしてのモチベーションやキャリアについて再考したり、いろいろと・・・）
+
+そんな中で今回取り上げるのはLambda Web Functionsです。
+
+
+<LinkCard url="https://aws.amazon.com/jp/blogs/news/announcing-aws-lambda-web-functions-for-fast-consistent-web-app-performance-anywhere/" />
+
+Web Functionsを使うことで、Node.jsフレームワークで実装されたwebアプリケーションをLambda上でホスティングすることが可能になります。最初この発表を読んだ時、Lambdaってイベント駆動な関数が主戦場じゃないの？と違和感を覚えました。が、最近のLambdaはDurable FunctionsやMicroVMsなど、従来のイメージを塗り替えるような機能を多数リリースしており、これは自分の認識を改めるためにキャッチアップが必要だなあと感じた次第です。
+
+一方で、自分はAWS Amplifyを一時期よく利用しており、Amplifyで作った個人開発アプリがいくつかあります。Lambda Web Functionsのキャッチアップも兼ねていっちょ移行してみるか！と思い、色々試してみました。
+
+## ASISとTOBE
+ASIS=Amplify, TOBE=Lambda Web Functionsです。まずはアーキテクチャ図で変化を見ます。
+
+### ASIS
+![Screenshot 2026-11-26 at 13.24.29.png](https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/159675/d3a046a5-ad5d-4c61-9030-50fd7c0a64aa.png)
+### TOBE
+![Screenshot 2026-11-26 at 13.51.15.png](https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/159675/47739a8f-a73b-4485-9b1d-ec150ad1f526.png)
+## Changes
+第一印象として、TOBEの方が登場人物が多く複雑に見えますね。
+移行しない方が良かったんじゃないか？と感じるかもしれません。
+詳細に見ていきましょう。
+
+### API
+- AppSync -> API Gateway に変更
+- AmplifyのデフォルトがGraphQL(AppSync)だったのでそれに従った構成にしていた。特にAppSyncにこだわりがあったわけではない。
+- REST APIを使いたかったのでAPI Gatewayに変更できてハッピー
+### DB
+- DynamoDB -> Aurora DSQL に変更
+- AmplifyのデフォルトDBがGraphQL+DynamoDBだったのでそれに従った(ry 
+- RDBMSの方が経験値が豊富なのでAuroraに移行
+- RDSも検討したが、AuroraDSQLが最も安価に運用できそうだったのでこちらを採用
+
+### 総じて
+GraphQLもNoSQLも個人的に経験値が少なくてしんどいところがあったので、REST API && RDBMS構成にできたのは嬉しいです。
+ただし、インフラ構築を自分でやる必要が出てきたのも事実です。苦手なGraphQL && SQL構成で継続運用できていたのはAmplify君がインフラ側を裏で管理してくれていたからであり、Amplifyを卒業するということはインフラ管理を自分で引き受けるということを意味します。が、正直インフラ構築のコストはAIに肩代わりさせることでかなり楽することができています。（後述）
+
+## Deep Dive into Lambda Web Functions
+ここからはLambda Web Functionsの詳細について深掘りしていきます。
+### Web functions vs Event functions
+まず、Lambda Web Functionsが発表されたのと同時期に、AWSは従来のイベント駆動の関数をEvent Functionsとし、今回登場したWeb Functionsと区別して呼称するようになりました。
+
+Event Functionsでは、Lambdaが呼び出しごとにイベントをハンドラーに渡します。後続の呼び出しで同じ実行環境が再利用されることもあります。Web Functionsでは、Lambdaが実行環境内でアプリのHTTPサーバーを起動し、そのサーバーにHTTPリクエストを転送します。ひとつの実行環境で複数のリクエストを同時に処理できます。
+
+ref: [Event Functionsの実行環境のライフサイクル](https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html)・[Web Functionsの概要](https://docs.aws.amazon.com/lambda/latest/dg/web-functions.html)
+
+Web Functionsでは、リクエストを受け付けられる実行環境があれば、起動済みのHTTPサーバーを再利用します。既存の環境だけで処理しきれない場合は、Lambdaが実行環境を追加し、新しいHTTPサーバーを起動します。トラフィックが減ると不要な環境を削除し、リクエストがない状態が続くと最終的にゼロまでスケールします。アイドル状態からシャットダウンまでの時間をユーザーが指定する設定はありません。
+
+ref: [Web Functionsのスケーリング](https://docs.aws.amazon.com/lambda/latest/dg/web-functions-scaling.html)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant L as Lambda Web Functions
+    participant S as App HTTP server
+
+    C->>L: Send HTTPS request
+    Note over L: Scaled to zero. The request waits for startup.
+    L->>S: Create an execution environment and start the server
+    Note over S: Listen on AWS_LAMBDA_HTTP_ENDPOINT within 10 seconds
+    L->>S: Forward the waiting request over HTTP/1.1
+    S-->>L: Return HTTP response
+    L-->>C: Return HTTPS response
+
+    opt Another request arrives and the server has capacity
+        C->>L: Send HTTPS request
+        L->>S: Forward to the same server
+        S-->>L: Return HTTP response
+        L-->>C: Return HTTPS response
+    end
+
+    Note over L: Traffic stops. Lambda selects the last environment for removal.
+    Note over L,S: Stop routing new requests and let in-flight requests finish if possible
+    L->>S: Send SIGTERM
+    Note over S: Up to 1 second for cleanup
+    L->>S: Terminate the environment
+    Note over L: Scaled to zero. The next request triggers a cold start.
+    ```
+
+ref: https://docs.aws.amazon.com/lambda/latest/dg/web-functions-env-lifecycle.html
+
+HTTPサーバーを動かす構成でも、実行環境の起動やスケーリングはLambdaに任せられます。この点はEvent Functionsと共通していて、サーバーのことを気にせずにアプリ開発を行えるといういわゆるサーバーレスの思想があり、Lambdaらしさがあるなあと感じるところです。
+
+### Lambda Web Functions vs AWS Amplify
+#### 開発体験
+Amplifyの方が開発体験は良いかなという印象です。
+AmplifyではDEV,STG,PRODごとに独立した環境を容易にAWS上に構築することができるため、開発中の動作検証がスムーズに実施可能です。
+
+<LinkCard url="https://docs.amplify.aws/react/start/account-setup/" />
+
+LocalStackなどのモックを挟む必要もなくなるため、本番環境に近い環境で確認が可能です。また、Amplifyはインフラ側のリソース作成を自動化することでアプリ開発者がインフラリソースをほぼ気にすることなく開発に専念できることをコンセプトとしています。
+
+Lambda Web Functionsでは、同じWeb Functionに検証用と本番用のエンドポイントを作り、別々のリビジョンに振り分けることができます。これでアプリのデプロイ先を分けられます。データベースやシークレットもDEV、STG、PRODで分離する場合は、環境ごとのリソースと接続先をTerraformなどで別途定義します。
+
+ref: [Web Functionsのデプロイパターン](https://docs.aws.amazon.com/lambda/latest/dg/web-functions-deployment.html)
+
+#### インフラ構築の作業コストは減ってきている
+前述の通りAmplifyはインフラリソースを気にすることなく、各環境の構築も容易に実施できることがメリットです。しかし、このメリットはAI台頭によって薄れてきているようにも感じます。
+
+誤解を恐れずにいうと、仮にインフラの知識がなかったとしてもClaude Codeなどのコーディングエージェントに要件を伝えてTerraformなりCDKなりでIaCのコードを書いてもらえば、素人でもインフラの構築が可能です。もちろん品質の面で不安はありますが、「インフラが分からなくても調べながらAIと壁打ちすれば一定のクオリティのインフラリソースを構築できる」という時代になっています。
+
+今回私はAmplifyの強みである「インフラを気にせずにアプリ開発に集中できること」を手放して、Lambda Web Functionsに移行しました。TOBEのアーキテクチャ図だけみると複雑になっているように見えますが、実際はコーディングエージェントに要件を伝えて、terraformで実装してもらい、CICDからデプロイしただけなので人間目線での手間はあまり変わっていません。
+
+### Lambda Web Functions vs ECS
+「webアプリをデプロイするならECSでいいんじゃないの？なぜわざわざLambdaに？」
+
+こんな意見があるかもしれません。
+というか自分が最初にWeb FunctionsのGAのニュースをみた時にそう思いました。
+
+
+<blockquote class="twitter-tweet"><p lang="ja" dir="ltr">&amp;gt;AWS Lambda Web Functions
+そこまでできるならもうECS一個立てるのと変わらんのでは、と思ってしまう。Web Functionsの使い所があまりわかってない。</p>&mdash; タカハシ (@tttol777) <a href="https://x.com/tttol777/status/2110109483246714985?ref_src=twsrc%5Etfw">October 13, 2026</a></blockquote>
+<script async src="https://platform.x.com/widgets.js" charset="utf-8"></script>
+
+これはどちらがいい/悪いの話ではありません。
+両者の特徴をきちんと整理して、どちらが適しているかをケースバイケースで判断する必要があります。
+
+
+ECSはコンテナサービスです。コンテナイメージをECR等にPUSHしてイメージからアプリケーションを取得し起動します。一度アプリを起動したら、ユーザーが明示的にアプリをシャットダウンするかコンテナ自体を終了させない限り、コンテナ上のアプリは稼働し続けます。
+
+Lambda Web Functionsは、コンテナイメージはではなくZIPファイルをS3等にアップロードします。LambdaがそのS3を見に行って、ZIPを解凍し、アプリを起動します。
+
+※Event FunctionsではLambda関数のアプリコンテンツをZIPではなくコンテナイメージとしてECRにPUSHすることも可能ですが、2026/11時点でWeb Functions側にその機能は実装されていません。
+
+また、前述の通り、一定時間トラフィックが発生しなかった場合アプリサーバーはシャットダウンされます。
+
+エンドポイントについても違いがあります。
+ECSでは、ALBなどを前段に置いて、リスナーやルーティングルールを設定できます。Lambda Web Functionsでは、LambdaがHTTPSエンドポイントを提供し、実行環境内のHTTPサーバーにリクエストを転送します。ユーザーは、エンドポイントの認証方式、リビジョンごとのトラフィック配分、リクエストのレート制限を設定できます。[Web Functionsの設定](https://docs.aws.amazon.com/lambda/latest/dg/web-functions-configuration.html)
+
+| 比較項目 | ECS | Lambda Web Functions |
+| --- | --- | --- |
+| デプロイ形式 | Continaer image on the registry | ZIP on S3 |
+| トラフィックがないとき | ECS サービスに必要なタスク数を設定する。たとえば最小タスク数を 1 に設定すれば、リクエストがなくてもタスクを維持する。 | Lambda が不要な実行環境を削除する。トラフィックがなくなるとゼロまでスケールし、次のリクエストで新しい HTTP サーバーを起動する。 |
+| エンドポイントとルーティング | ALB などを前段に配置し、リスナーやルーティングルールをユーザーが設計する。 | Lambda が HTTPS エンドポイントを提供し、受信したリクエストを実行環境内の HTTP サーバーに転送する。 |
+
+課金体系についても大きな違いがあります。
+
+| 比較項目 | ECS | Lambda Web Functions |
+| --- | --- | --- |
+| CPU | タスクに割り当てた vCPU に対し、アイドル時間を含むタスクの稼働時間に応じて課金される。 | 実際に使用した CPU 時間に応じて課金される。たとえば、データベースの応答を待っている間は CPU をほとんど消費しない。 |
+| メモリ | タスクに割り当てたメモリに対し、タスクの稼働時間に応じて課金される。 | 各実行環境が使用するメモリ量と、実行環境が稼働している時間に応じて課金される。リクエスト間のアイドル時間も含まれる。 |
+| リクエストと HTTPS | Fargate 自体にリクエスト単位の料金はない。Application Load Balancer を使用する場合は、稼働時間と使用量に応じて別途課金される。 | リクエスト数に応じて課金される。HTTPS エンドポイントは Lambda が提供する。データ転送には標準料金が適用される。 |
+| トラフィックがなくなったとき | タスクを 1 つ維持する構成では、リクエストがなくてもタスクの料金が発生する。 | 実行環境の数がゼロになると、実行環境の CPU とメモリの課金が止まる。 |
+
+これらの違いを理解した上で、適切な技術選定を行う必要があります。
+
+## 雑感
+「HTTPサーバー使ってアプリをホスティングできるなんてもうLambdaじゃねーだろ！」と初見では思ってたんですが、調べれば調べるほど、Lambdaらしい動きをしているなあと考えを改めましたw
+
+*サーバーを意識することなくアプリをデプロイできる。*
+*使う時だけ使って、終わったら終了する。*
+
+Lambdaらしさを残しつつ新しい機能を提供しているなあと。
+現時点ではZIP経由でのデプロイしか対応していませんが、そのうちコンテナイメージ経由も対応しそうな気がします。そうなるとECSとの違いがひとつ減って、採用しやすくなるんじゃないかなあと思います。
