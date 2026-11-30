@@ -5,6 +5,7 @@ interface Props {
 
 const { date } = Astro.props;
 const dateOnly = date.split(' ')[0];
+const isoDate = dateOnly.replaceAll('/', '-');
 ---
 
-<time>{dateOnly}</time>
+<time datetime={isoDate}>{dateOnly}</time>
