@@ -4,3 +4,204 @@ description: ''
 pubDate: '2026/12/01 10:55'
 ---
 
+{/* auto-toc:start */}
+- [「暗号化」って何なのさ](#暗号化って何なのさ)
+- [ステップごとに理解する](#ステップごとに理解する)
+  - [AES](#aes)
+  - [DEK](#dek)
+  - [GCM](#gcm)
+  - [Nonce](#nonce)
+  - [1. Nonceを設定する](#1-nonceを設定する)
+  - [2. CipherクラスのインスタンスをgetInstanceで生成しAES/GCM/NoPaddingを設定する](#2-cipherクラスのインスタンスをgetinstanceで生成しaesgcmnopaddingを設定する)
+  - [3. 暗号化対象文字列をString-\>byte\[\]に変換した上で暗号化を実施する](#3-暗号化対象文字列をstring-byteに変換した上で暗号化を実施する)
+{/* auto-toc:end */}
+
+---
+
+昨今の情報漏洩事件の増加を受けて、各社戦々恐々としている今日この頃かと存じます。
+自分の所属する組織でも、漏洩はしていませんが明日は我が身と怯えながら、いろいろと対策を講じる日々を送っています。
+
+その文脈の一つとして、暗号化というトピックを今回深堀（Deep Dive）していきます。
+
+データ保護の手段の一つとして用いられる暗号化技術ですが、そもそも暗号化って具体的に何をやっているの？というところの理解が甘いので、調べてきました。
+
+## 「暗号化」って何なのさ
+ここからはJavaで暗号化ロジックを実装する例をベースに話を進めます。
+
+Javaに習熟したエンジニアであれば、Cipherクラスを使って`AES`やら`GCM`やらを設定したCipherインスタンスを生成し、暗号化対象の文字列をStringからbyte[]に変換した上でCIpherインスタンスに渡すことで暗号化を行うことができる、というイメージがパッと浮かぶかと思います。これは多くの技術ブログでもよく例に出される実装だと思います。
+
+```java
+// Generate a random number
+final var iv = new byte[12];
+RANDOM.nextBytes(iv);
+
+// Create an instance of javax.crypto.Cipher class
+final var cipher = Cipher.getInstance("AES/GCM/NoPadding");
+cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, iv));
+// Do encrypting
+final var ciphertext = cipher.doFinal(plaintext.getBytes(StandardCharsets.UTF_8));
+```
+
+最後の行の`var ciphertext`に暗号化された結果が格納されるわけですが、肝心の暗号化ロジックそのものはCipherクラスに委譲しているためロジックの中身がこれだけではわかりません。
+
+AIと壁打ちしながら調べたところ、内部的にはXORを使ったバイト変換を行っているようです。
+
+例として、"Hello"という文字列を暗号化したいとしましょう。
+Helloはバイト変換すると`48 65 6c 6c 6f`になります。（16進数です）
+AESを用いた暗号化では暗号化キーをバイト列で渡します。
+この2つのバイト列を用いて以下のようにXOR演算を行います。
+
+- Plaintext: 暗号化対象文字列
+- Keystream: 暗号化キー
+
+```
+Plaintext       48  65  6C  6C  6F     H e l l o
+Keystream       03  88  DA  CE  60
+               ──────────────────
+Ciphertext      4B  ED  B6  A2  0F
+```
+
+例えば一文字目のH（48）の場合、48 XOR 03 = 4Bで暗号化後の結果は4Bとなります。
+
+openjdkのソースコードを確認したところ、このXOR演算を行っている箇所が確かに存在しました。
+
+https://github.com/openjdk/jdk/blob/97a5ffac4ddd7c5f69b95a848a92e5015c4e34d8/src/java.base/share/classes/com/sun/crypto/provider/GCTR.java#L261-L264
+
+このコード、色々と疑問点があります。
+
+- `AES/GCM/NoPadding`とは？
+- `iv`の乱数は何者？
+- なぜ平文をbyte[]に変換している？
+
+
+## ステップごとに理解する
+先程のサンプルコードをもう少し丁寧に書きます。
+
+```java
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.SecureRandom;
+import java.util.Base64;
+import java.util.Objects;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+
+/** Encrypts and decrypts UTF-8 strings with AES-GCM and provides a runnable example. */
+public final class StringEncryption {
+    private static final String TRANSFORMATION = "AES/GCM/NoPadding";
+    private static final int KEY_LENGTH_BITS = 128;
+    private static final int IV_LENGTH_bit = 12;
+    private static final int TAG_LENGTH_BITS = 128;
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private StringEncryption() {}
+
+    /**
+     * Encrypts the supplied strings, or sample strings, with a fresh key for this run.
+     *
+     * @param args strings to encrypt, one per argument
+     * @throws GeneralSecurityException if key generation or encryption fails
+     */
+    public static void main(String[] args) throws GeneralSecurityException {
+        final var keyGenerator = KeyGenerator.getInstance("AES");
+        keyGenerator.init(KEY_LENGTH_BITS);
+        final var key = keyGenerator.generateKey();
+        final var values = args.length == 0 ? new String[] {"Hello, world!", "Hello, Java!"} : args;
+
+        for (final var value : values) {
+            System.out.println(encrypt(value, key));
+        }
+    }
+
+    /**
+     * Encrypts a string with a fresh random IV.
+     *
+     * @param plaintext the string to encrypt
+     * @param key the AES key to use
+     * @return Base64 encoding of the 12-byte IV followed by the ciphertext and authentication tag
+     * @throws GeneralSecurityException if the cipher cannot encrypt with the supplied key
+     */
+    public static String encrypt(String plaintext, SecretKey key) throws GeneralSecurityException {
+        Objects.requireNonNull(plaintext, "plaintext");
+        Objects.requireNonNull(key, "key");
+
+        final var iv = new byte[IV_LENGTH_BYTES];
+        RANDOM.nextBytes(iv);
+        final var cipher = Cipher.getInstance(TRANSFORMATION);
+        cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(TAG_LENGTH_BITS, iv));
+        final var ciphertext = cipher.doFinal(plaintext.getBytes(StandardCharsets.UTF_8));
+        final var payload = ByteBuffer.allocate(iv.length + ciphertext.length)
+            .put(iv)
+            .put(ciphertext)
+            .array();
+        return Base64.getEncoder().encodeToString(payload);
+    }
+
+    /**
+     * Decrypts and authenticates a value produced by {@link #encrypt(String, SecretKey)}.
+     *
+     * @param encrypted the Base64-encoded IV, ciphertext, and authentication tag
+     * @param key the AES key used to encrypt the string
+     * @return the original UTF-8 string
+     * @throws IllegalArgumentException if the Base64 is invalid or the payload is too short
+     * @throws GeneralSecurityException if the cipher fails or the payload cannot be authenticated
+     */
+    public static String decrypt(String encrypted, SecretKey key) throws GeneralSecurityException {
+        Objects.requireNonNull(encrypted, "encrypted");
+        Objects.requireNonNull(key, "key");
+
+        final var payload = Base64.getDecoder().decode(encrypted);
+        final var minimumPayloadLength = IV_LENGTH_BYTES + TAG_LENGTH_BITS / Byte.SIZE;
+        if (payload.length < minimumPayloadLength) {
+            throw new IllegalArgumentException("Encrypted value must include an IV and authentication tag");
+        }
+
+        final var parameters = new GCMParameterSpec(TAG_LENGTH_BITS, payload, 0, IV_LENGTH_BYTES);
+        final var cipher = Cipher.getInstance(TRANSFORMATION);
+        cipher.init(Cipher.DECRYPT_MODE, key, parameters);
+        final var plaintext = cipher.doFinal(payload, IV_LENGTH_BYTES, payload.length - IV_LENGTH_BYTES);
+        return new String(plaintext, StandardCharsets.UTF_8);
+    }
+```
+
+まずはキーワードの理解から。
+
+### AES
+    - Advanced Encryption Standards
+    - 暗号化アルゴリズムの一種
+    - 対称暗号（暗号化と復号で同じキー（DEK）を使うこと）
+    - サポートされるキーのサイズは128, 192, 256 byte
+    - 1つのブロックのサイズは16 byte
+### DEK
+    - Data Encryption Key
+    - 暗号化の際に用いるキー
+    - サンプルコードでは`encrypt(String plaintext, SecretKey key)`の引数`key`がDEKにあたる
+### GCM
+    - 暗号モードの一種
+    - tagを用いることで改竄の防止を実現する
+    - Nonceを用いることで同じDEKであっても毎回違う結果を生成する
+### Nonce
+    - Number Used Once
+    - IV(Initial Value)ともいう
+    - GCMではDEKとIVを結合したバイト列を暗号化用のキーとする
+
+次に、encryptメソッドの処理フローを見ていきましょう。
+
+### 1. Nonceを設定する
+```java
+        final var iv = new byte[IV_LENGTH_BYTES];
+        RANDOM.nextBytes(iv);
+```
+    - 12byteのランダムなbyte列を取得します。
+    - 複数回の暗号化のなかでDEKが同じだったとしても`iv`は毎回変化するため、暗号化後の結果も毎回違う値となる
+### 2. CipherクラスのインスタンスをgetInstanceで生成し`AES/GCM/NoPadding`を設定する
+    - 上述したAES, GCMを設定する
+    - NoPaddingとはその名の通りパディングを行わないということ。AESではキーを16bit長のグループに分割して処理を行うが、暗号化対象文字列が16bitに満たなかった場合に0でパディングするかどうか。NoPaddingの場合は0埋めしない。
+### 3. 暗号化対象文字列をString->byte[]に変換した上で暗号化を実施する
+    - 対象文字列と暗号化キーをバイトレベルでXOR演算するため、getBytesでバイト列を渡す必要がある
+    - 
+
+
