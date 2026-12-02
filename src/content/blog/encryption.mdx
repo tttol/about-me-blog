@@ -6,14 +6,10 @@ pubDate: '2026/12/01 10:55'
 
 {/* auto-toc:start */}
 - [「暗号化」って何なのさ](#暗号化って何なのさ)
-- [ステップごとに理解する](#ステップごとに理解する)
+- [AES/GCM/NoPadding](#aesgcmnopadding)
   - [AES](#aes)
-  - [DEK](#dek)
   - [GCM](#gcm)
-  - [Nonce](#nonce)
-  - [1. Nonceを設定する](#1-nonceを設定する)
-  - [2. CipherクラスのインスタンスをgetInstanceで生成しAES/GCM/NoPaddingを設定する](#2-cipherクラスのインスタンスをgetinstanceで生成しaesgcmnopaddingを設定する)
-  - [3. 暗号化対象文字列をString-\>byte\[\]に変換した上で暗号化を実施する](#3-暗号化対象文字列をstring-byteに変換した上で暗号化を実施する)
+- [NoPadding](#nopadding)
 {/* auto-toc:end */}
 
 ---
@@ -51,9 +47,6 @@ Helloはバイト変換すると`48 65 6c 6c 6f`になります。（16進数で
 AESを用いた暗号化では暗号化キーをバイト列で渡します。
 この2つのバイト列を用いて以下のようにXOR演算を行います。
 
-- Plaintext: 暗号化対象文字列
-- Keystream: 暗号化キー
-
 ```
 Plaintext       48  65  6C  6C  6F     H e l l o
 Keystream       03  88  DA  CE  60
@@ -67,141 +60,34 @@ openjdkのソースコードを確認したところ、このXOR演算を行っ�
 
 https://github.com/openjdk/jdk/blob/97a5ffac4ddd7c5f69b95a848a92e5015c4e34d8/src/java.base/share/classes/com/sun/crypto/provider/GCTR.java#L261-L264
 
-このコード、色々と疑問点があります。
+かなりざっくりした言い方になりますが、暗号化処理の中身部分はXOR演算だということがわかりました。
+
+ですが、他にも色々と疑問は残ります。
 
 - `AES/GCM/NoPadding`とは？
 - `iv`の乱数は何者？
 - なぜ平文をbyte[]に変換している？
 
+一つずつ確認していきましょう。
 
-## ステップごとに理解する
-先程のサンプルコードをもう少し丁寧に書きます。
-
-```java
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
-import java.security.GeneralSecurityException;
-import java.security.SecureRandom;
-import java.util.Base64;
-import java.util.Objects;
-import javax.crypto.Cipher;
-import javax.crypto.KeyGenerator;
-import javax.crypto.SecretKey;
-import javax.crypto.spec.GCMParameterSpec;
-
-/** Encrypts and decrypts UTF-8 strings with AES-GCM and provides a runnable example. */
-public final class StringEncryption {
-    private static final String TRANSFORMATION = "AES/GCM/NoPadding";
-    private static final int KEY_LENGTH_BITS = 128;
-    private static final int IV_LENGTH_bit = 12;
-    private static final int TAG_LENGTH_BITS = 128;
-    private static final SecureRandom RANDOM = new SecureRandom();
-
-    private StringEncryption() {}
-
-    /**
-     * Encrypts the supplied strings, or sample strings, with a fresh key for this run.
-     *
-     * @param args strings to encrypt, one per argument
-     * @throws GeneralSecurityException if key generation or encryption fails
-     */
-    public static void main(String[] args) throws GeneralSecurityException {
-        final var keyGenerator = KeyGenerator.getInstance("AES");
-        keyGenerator.init(KEY_LENGTH_BITS);
-        final var key = keyGenerator.generateKey();
-        final var values = args.length == 0 ? new String[] {"Hello, world!", "Hello, Java!"} : args;
-
-        for (final var value : values) {
-            System.out.println(encrypt(value, key));
-        }
-    }
-
-    /**
-     * Encrypts a string with a fresh random IV.
-     *
-     * @param plaintext the string to encrypt
-     * @param key the AES key to use
-     * @return Base64 encoding of the 12-byte IV followed by the ciphertext and authentication tag
-     * @throws GeneralSecurityException if the cipher cannot encrypt with the supplied key
-     */
-    public static String encrypt(String plaintext, SecretKey key) throws GeneralSecurityException {
-        Objects.requireNonNull(plaintext, "plaintext");
-        Objects.requireNonNull(key, "key");
-
-        final var iv = new byte[IV_LENGTH_BYTES];
-        RANDOM.nextBytes(iv);
-        final var cipher = Cipher.getInstance(TRANSFORMATION);
-        cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(TAG_LENGTH_BITS, iv));
-        final var ciphertext = cipher.doFinal(plaintext.getBytes(StandardCharsets.UTF_8));
-        final var payload = ByteBuffer.allocate(iv.length + ciphertext.length)
-            .put(iv)
-            .put(ciphertext)
-            .array();
-        return Base64.getEncoder().encodeToString(payload);
-    }
-
-    /**
-     * Decrypts and authenticates a value produced by {@link #encrypt(String, SecretKey)}.
-     *
-     * @param encrypted the Base64-encoded IV, ciphertext, and authentication tag
-     * @param key the AES key used to encrypt the string
-     * @return the original UTF-8 string
-     * @throws IllegalArgumentException if the Base64 is invalid or the payload is too short
-     * @throws GeneralSecurityException if the cipher fails or the payload cannot be authenticated
-     */
-    public static String decrypt(String encrypted, SecretKey key) throws GeneralSecurityException {
-        Objects.requireNonNull(encrypted, "encrypted");
-        Objects.requireNonNull(key, "key");
-
-        final var payload = Base64.getDecoder().decode(encrypted);
-        final var minimumPayloadLength = IV_LENGTH_BYTES + TAG_LENGTH_BITS / Byte.SIZE;
-        if (payload.length < minimumPayloadLength) {
-            throw new IllegalArgumentException("Encrypted value must include an IV and authentication tag");
-        }
-
-        final var parameters = new GCMParameterSpec(TAG_LENGTH_BITS, payload, 0, IV_LENGTH_BYTES);
-        final var cipher = Cipher.getInstance(TRANSFORMATION);
-        cipher.init(Cipher.DECRYPT_MODE, key, parameters);
-        final var plaintext = cipher.doFinal(payload, IV_LENGTH_BYTES, payload.length - IV_LENGTH_BYTES);
-        return new String(plaintext, StandardCharsets.UTF_8);
-    }
-```
-
-まずはキーワードの理解から。
-
+## `AES/GCM/NoPadding`
 ### AES
-    - Advanced Encryption Standards
-    - 暗号化アルゴリズムの一種
-    - 対称暗号（暗号化と復号で同じキー（DEK）を使うこと）
-    - サポートされるキーのサイズは128, 192, 256 byte
-    - 1つのブロックのサイズは16 byte
-### DEK
-    - Data Encryption Key
-    - 暗号化の際に用いるキー
-    - サンプルコードでは`encrypt(String plaintext, SecretKey key)`の引数`key`がDEKにあたる
+AESはAdvnaced Encryption Standardsの略で、暗号化アルゴリズムの一種です。他のアルゴリズムだと、RSAや楕円曲線暗号（ECC）などがあります。古いシステムだとDES(Data Encryption Standards)がよくあるかもしれませんが、これは1977年に提唱されたアルゴリズムであり現在は脆弱で非推奨なものとなっているため、新規採用の際は無視してOKです。AESはDESの後継として生まれたアルゴリズムです。（後継なので`Advanced`がついているのかも）
+
+AESは対称暗号です。
+暗号化の文脈における「対称」とは、暗号化と復号の際に同じキーを利用することを意味します。対義語は非対称暗号で、暗号化と復号で別のキーを用います。非対称暗号の例としてはRSAが挙げられます。
+
+AESで用いるキーの長さは128 bit, 192 bit, 256 bitの中から選択できます。暗号化対称の文字列が256 bit以上の場合は対称文字列をキーの長さごとに区切ってグループ化し、グループの数だけ複数回の暗号化を行います。
+
 ### GCM
-    - 暗号モードの一種
-    - tagを用いることで改竄の防止を実現する
-    - Nonceを用いることで同じDEKであっても毎回違う結果を生成する
-### Nonce
-    - Number Used Once
-    - IV(Initial Value)ともいう
-    - GCMではDEKとIVを結合したバイト列を暗号化用のキーとする
+Galois/Counter Modeの略で、暗号化モードの一種です。他にはCTR, CBC, EBCなどがあります。（EBCは脆弱性があるため非推奨）
 
-次に、encryptメソッドの処理フローを見ていきましょう。
+GCMでは改竄検知を実施することができます。AESと組み合わせることで暗号化＋改竄検知を実現します。
 
-### 1. Nonceを設定する
-```java
-        final var iv = new byte[IV_LENGTH_BYTES];
-        RANDOM.nextBytes(iv);
-```
-    - 12byteのランダムなbyte列を取得します。
-    - 複数回の暗号化のなかでDEKが同じだったとしても`iv`は毎回変化するため、暗号化後の結果も毎回違う値となる
-### 2. CipherクラスのインスタンスをgetInstanceで生成し`AES/GCM/NoPadding`を設定する
-    - 上述したAES, GCMを設定する
-    - NoPaddingとはその名の通りパディングを行わないということ。AESではキーを16bit長のグループに分割して処理を行うが、暗号化対象文字列が16bitに満たなかった場合に0でパディングするかどうか。NoPaddingの場合は0埋めしない。
-### 3. 暗号化対象文字列をString->byte[]に変換した上で暗号化を実施する
-    - 対象文字列と暗号化キーをバイトレベルでXOR演算するため、getBytesでバイト列を渡す必要がある
-    - 
+Galois（ガロア）の名がついてる理由は、改竄検知の処理のなかでガロア体というガロアが提唱した数学的な構造を用いていることが由来しているようです（数学は専門外なのでここではこれ以上深掘りはしない）。
 
+## NoPadding
+NpoPaddingとは読んで字のごとくパディングを行わないという意味です。
+
+AESで用いるキーは128,192,256 bitのどれかだと先述しましたが、暗号化対象の文字列が128 bit未満だった場合にその文字列をゼロ埋めして128 bitに矯正するかどうかをユーザー側で指定することが可能です。NoPaddingの場合はゼロ埋めせずに暗号化を行います。
 
