@@ -15,12 +15,8 @@ export default defineConfig({
 	integrations: [mdx(), sitemap()],
 	markdown: {
 		processor: unified({
-			remarkPlugins: [remarkBreaks, remarkMermaid],
+			remarkPlugins: [remarkBreaks, remarkMermaid, remarkGitHubCode],
 			rehypePlugins: [rehypeRaw],
 		}),
-		sitemap(),
-	],
-	markdown: {
-		remarkPlugins: [remarkBreaks, remarkMermaid, remarkGitHubCode],
 	},
 });
