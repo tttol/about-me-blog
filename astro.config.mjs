@@ -1,5 +1,6 @@
 // @ts-check
 
+import { unified } from '@astrojs/markdown-remark';
 import mdx from '@astrojs/mdx';
 import sitemap from '@astrojs/sitemap';
 import remarkBreaks from 'remark-breaks';
@@ -10,13 +11,11 @@ import { remarkMermaid } from './src/plugins/remark-mermaid.mjs';
 // https://astro.build/config
 export default defineConfig({
 	site: 'https://blog.about-tttol.link',
-	integrations: [
-		mdx({
+	integrations: [mdx(), sitemap()],
+	markdown: {
+		processor: unified({
+			remarkPlugins: [remarkBreaks, remarkMermaid],
 			rehypePlugins: [rehypeRaw],
 		}),
-		sitemap(),
-	],
-	markdown: {
-		remarkPlugins: [remarkBreaks, remarkMermaid],
 	},
 });
