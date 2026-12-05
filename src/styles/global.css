@@ -87,6 +87,9 @@ p {
 .prose p {
 	margin-bottom: 2em;
 }
+.prose li {
+	margin-block: 1rem;
+}
 textarea {
 	width: 100%;
 	font-size: 16px;
