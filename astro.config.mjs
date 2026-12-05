@@ -8,6 +8,7 @@ import rehypeRaw from 'rehype-raw';
 import { defineConfig } from 'astro/config';
 import { remarkGitHubCode } from './src/plugins/remark-github-code.mjs';
 import { remarkMermaid } from './src/plugins/remark-mermaid.mjs';
+import { remarkSearchText } from './src/plugins/remark-search-text.mjs';
 
 // https://astro.build/config
 export default defineConfig({
@@ -15,7 +16,7 @@ export default defineConfig({
 	integrations: [mdx(), sitemap()],
 	markdown: {
 		processor: unified({
-			remarkPlugins: [remarkBreaks, remarkMermaid, remarkGitHubCode],
+			remarkPlugins: [remarkSearchText, remarkBreaks, remarkMermaid, remarkGitHubCode],
 			rehypePlugins: [rehypeRaw],
 		}),
 	},

@@ -1,0 +1,161 @@
+<button id="open-search" type="button" aria-haspopup="dialog" aria-controls="article-search"
+    aria-keyshortcuts="Meta+K Control+K" hidden>
+    Search <kbd>⌘K</kbd>
+</button>
+
+<dialog id="article-search" aria-labelledby="search-label">
+    <div class="heading">
+        <label id="search-label" for="search-query">Search</label>
+        <form method="dialog"><button type="submit">Close</button></form>
+    </div>
+    <input id="search-query" type="search" placeholder="Search titles and article text" autocomplete="off" autofocus />
+    <p role="status"></p>
+    <ul aria-label="Search results"></ul>
+</dialog>
+
+<script>
+    import type { SearchArticle } from '../pages/search.json';
+
+    const trigger = document.querySelector<HTMLButtonElement>('#open-search')!;
+    const dialog = document.querySelector<HTMLDialogElement>('#article-search')!;
+    const input = dialog.querySelector('input')!;
+    const results = dialog.querySelector('ul')!;
+    const status = dialog.querySelector('[role="status"]')!;
+    const normalize = (text: string) => text.normalize('NFKC').toLowerCase();
+
+    async function loadArticles() {
+        const response = await fetch('/search.json');
+        if (!response.ok) throw new Error(`Search index returned ${response.status}`);
+        const articles: SearchArticle[] = await response.json();
+        return articles.map(({ href, title, text }) => ({
+            href, title, titleKey: normalize(title), bodyKey: normalize(text),
+        }));
+    }
+
+    let index: ReturnType<typeof loadArticles> | undefined;
+    let articles: Awaited<ReturnType<typeof loadArticles>> | undefined;
+
+    function showResults() {
+        if (!articles) return;
+        const query = normalize(input.value).trim();
+        const terms = query.split(/\s+/u);
+        const matches = articles.filter(({ titleKey, bodyKey }) =>
+            terms.every((term) => titleKey.includes(term) || bodyKey.includes(term)),
+        ).sort((a, b) => Number(b.titleKey.includes(query)) - Number(a.titleKey.includes(query)));
+
+        if (!query) {
+            status.textContent = matches.length ? 'Recent articles' : 'No articles yet';
+        } else if (matches.length) {
+            status.textContent = matches.length === 1 ? '1 result' : `${matches.length} results`;
+        } else {
+            status.textContent = 'No matching articles';
+        }
+        results.replaceChildren(...matches.map(({ href, title }) => {
+            const link = document.createElement('a');
+            link.href = href;
+            link.textContent = title;
+            const item = document.createElement('li');
+            item.append(link);
+            return item;
+        }));
+        results.scrollTop = 0;
+    }
+
+    async function openSearch() {
+        if (dialog.open) return;
+        input.value = '';
+        dialog.showModal();
+        input.focus();
+        status.textContent = 'Loading articles…';
+        results.replaceChildren();
+        try {
+            index ??= loadArticles();
+            articles = await index;
+            showResults();
+        } catch {
+            index = undefined;
+            status.textContent = 'Could not load articles. Close and reopen search to try again.';
+        }
+    }
+
+    trigger.hidden = false;
+    if (!/Mac|iPhone|iPad|iPod/.test(navigator.platform)) {
+        trigger.querySelector('kbd')!.textContent = 'Ctrl K';
+    }
+    trigger.addEventListener('click', openSearch);
+    input.addEventListener('input', showResults);
+    document.addEventListener('keydown', (event) => {
+        if (event.isComposing || event.altKey || event.shiftKey) return;
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+            event.preventDefault();
+            if (!event.repeat) void openSearch();
+        }
+    });
+    dialog.addEventListener('keydown', (event) => {
+        if (event.isComposing || event.keyCode === 229) return;
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            dialog.close();
+            return;
+        }
+        const links = Array.from(results.querySelectorAll('a'));
+        if (!links.length) return;
+        if (event.target === input && event.key === 'Enter') {
+            event.preventDefault();
+            links[0].click();
+            return;
+        }
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+        const current = links.findIndex((link) => link === event.target);
+        if (current < 0 && event.target !== input) return;
+        event.preventDefault();
+        if (event.key === 'ArrowDown') {
+            links[Math.min(current + 1, links.length - 1)].focus();
+        } else if (current > 0) {
+            links[current - 1].focus();
+        } else {
+            input.focus();
+        }
+    });
+</script>
+
+<style>
+    button {
+        padding: 0.4em 0.75em;
+        border: 1px solid rgba(var(--gray), 0.55);
+        border-radius: 6px;
+        background: transparent;
+        color: rgb(var(--black));
+        font: inherit;
+        cursor: pointer;
+    }
+    kbd { margin-inline-start: 0.4em; color: rgb(var(--gray-dark)); }
+    dialog {
+        box-sizing: border-box;
+        width: min(36rem, calc(100% - 2rem));
+        margin: min(12vh, 6rem) auto auto;
+        padding: 1.25rem;
+        border: 1px solid rgb(var(--gray-light));
+        border-radius: 12px;
+        background: #1a1d24;
+        color: rgb(var(--black));
+        box-shadow: var(--box-shadow);
+    }
+    dialog::backdrop { background: rgb(0 0 0 / 65%); }
+    .heading { display: flex; align-items: center; justify-content: space-between; }
+    label { font-size: 1.2em; font-weight: bold; }
+    input {
+        width: 100%;
+        margin-top: 1rem;
+        padding: 0.65em;
+        border: 1px solid rgb(var(--gray));
+        border-radius: 6px;
+        background: var(--bg-color);
+        color: inherit;
+    }
+    p { margin: 1rem 0 0.35rem; color: rgb(var(--gray-dark)); font-size: 0.875em; }
+    ul { max-height: 48dvh; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+    ul :global(a) { display: block; padding: 0.55em; border-radius: 4px; text-decoration: none; }
+    ul :global(a:hover), ul :global(a:focus-visible) { background: rgb(var(--gray-light)); }
+    ul :global(a:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+</style>
