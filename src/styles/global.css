@@ -124,6 +124,54 @@ pre {
 pre > code {
 	all: unset;
 }
+.github-code {
+	margin: 1.5em 0;
+	border: 1px solid rgba(var(--gray), 0.35);
+	border-radius: 8px;
+	background: var(--bg-color);
+}
+.github-code figcaption {
+	padding: 0.6rem 0.85rem;
+	border-bottom: 1px solid rgba(var(--gray), 0.35);
+	background: rgb(var(--gray-light));
+	border-radius: 7px 7px 0 0;
+	font-size: 0.875rem;
+}
+.github-code figcaption a {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+}
+.github-code figcaption svg {
+	flex-shrink: 0;
+}
+.github-code-scroll {
+	max-height: 22rem;
+	overflow: auto;
+	border-radius: 0 0 7px 7px;
+}
+.github-code-scroll:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -2px;
+}
+.github-code-scroll pre {
+	box-sizing: border-box;
+	min-width: max-content;
+	margin: 0;
+	padding: 0.75rem 1rem 0.75rem 0;
+	border-radius: 0;
+	font: 0.875rem/1.6 ui-monospace, monospace;
+}
+.github-code-scroll .line::before {
+	counter-increment: github-line;
+	content: counter(github-line) / "";
+	display: inline-block;
+	min-width: 5ch;
+	margin-right: 1rem;
+	color: rgb(var(--gray));
+	text-align: right;
+	user-select: none;
+}
 blockquote {
 	border-left: 4px solid var(--accent);
 	padding: 0 0 0 20px;
