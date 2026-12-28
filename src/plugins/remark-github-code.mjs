@@ -93,7 +93,7 @@ function createCodeCard(link, snippet, lines) {
                 },
                 children: [{
                     type: 'code',
-                    lang: snippet.language || null,
+                    lang: snippet.language === 'gradle' ? 'groovy' : snippet.language || null,
                     value: lines.slice(snippet.start - 1, snippet.end).join('\n'),
                 }],
             },
