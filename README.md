@@ -16,7 +16,7 @@ https://blog.about-tttol.link/
 npm run new "My New Article"
 ```
 This creates `src/content/blog/my-new-article.mdx` with a title and an empty description.
-Run `npm run dev` to preview an unpublished post with the current date.
+Run `npm run dev` to preview an unpublished post without a publication date.
 
 ## Publish
 
@@ -31,5 +31,5 @@ with a `+09:00` offset. Historical date-only values retain their original precis
 Edits and Git-detected renames preserve publication dates. If a rename also
 rewrites most of a post, move its JSON key in the same PR to retain its date.
 
-Production builds require a valid registry entry for every post.
+Posts missing from the registry appear after dated posts without a publication date in both development and production.
 Run `node --test scripts/publish-posts.test.mjs` to test the date rules.
