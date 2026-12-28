@@ -4,7 +4,7 @@ interface Props {
 }
 
 const { date } = Astro.props;
-const dateOnly = date.split(' ')[0];
+const dateOnly = date.split(/[T ]/)[0].replaceAll('-', '/');
 const isoDate = dateOnly.replaceAll('/', '-');
 ---
 
