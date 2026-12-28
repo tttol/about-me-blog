@@ -15,6 +15,21 @@ https://blog.about-tttol.link/
 ```bash
 npm run new "My New Article"
 ```
-This creates `src/content/blog/my-new-article.md` with frontmatter (title, pubDate) auto-filled.
+This creates `src/content/blog/my-new-article.mdx` with a title and an empty description.
+Run `npm run dev` to preview an unpublished post with the current date.
+
 ## Publish
-A new article will be published automatically when merged into main branch.
+
+When a PR merges or you push directly to `main`, GitHub Actions records the push
+time in Japan (JST) for each new post in [pubDate.json](src/data/pubDate.json).
+The workflow commits only the registry and requires permission to push to `main`.
+Keep `pubDate` out of MDX frontmatter.
+
+Keys are paths relative to `src/content/blog/` without the file extension.
+For example, `notes/hello.mdx` uses `notes/hello`. Dates are ISO 8601 timestamps
+with a `+09:00` offset. Historical date-only values retain their original precision.
+Edits and Git-detected renames preserve publication dates. If a rename also
+rewrites most of a post, move its JSON key in the same PR to retain its date.
+
+Production builds require a valid registry entry for every post.
+Run `node --test scripts/publish-posts.test.mjs` to test the date rules.
