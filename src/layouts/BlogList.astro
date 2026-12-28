@@ -1,0 +1,93 @@
+---
+import { Image } from 'astro:assets';
+import type { CollectionEntry } from 'astro:content';
+import BaseHead from '../components/BaseHead.astro';
+import Footer from '../components/Footer.astro';
+import FormattedDate from '../components/FormattedDate.astro';
+import PostTags from '../components/PostTags.astro';
+import Header from '../components/Header.astro';
+import { SITE_DESCRIPTION, SITE_TITLE } from '../consts';
+
+interface Props {
+    posts: CollectionEntry<'blog'>[];
+}
+
+const { posts } = Astro.props;
+const sortedPosts = posts.toSorted((a, b) => b.data.pubDate.localeCompare(a.data.pubDate));
+---
+
+<!doctype html>
+<html lang="en">
+    <head>
+        <BaseHead title={SITE_TITLE} description={SITE_DESCRIPTION} />
+    </head>
+    <body>
+        <Header />
+        <main>
+            <ul>
+                {sortedPosts.map(post => (
+                    <li>
+                        <a href={`/blog/${post.id}/`}>
+                            {post.data.heroImage && (
+                                <Image width={720} height={360} src={post.data.heroImage} alt="" />
+                            )}
+                            <h2>{post.data.title}</h2>
+                            <FormattedDate date={post.data.pubDate} />
+                        </a>
+                        <PostTags tags={post.data.tags} />
+                    </li>
+                ))}
+            </ul>
+        </main>
+        <Footer />
+    </body>
+</html>
+
+<style>
+    main {
+        width: 960px;
+    }
+    ul {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 2rem;
+        list-style-type: none;
+        margin: 0;
+        padding: 0;
+    }
+    li:first-child {
+        --tag-align: center;
+        grid-column: 1 / -1;
+        text-align: center;
+    }
+    li:first-child h2 {
+        font-size: 2.369rem;
+    }
+    img {
+        width: 100%;
+        margin-bottom: 0.5rem;
+    }
+    li > a {
+        color: #d8e3fc;
+        display: block;
+        text-decoration: none;
+    }
+    h2 {
+        font-size: 1.3rem;
+        line-height: 1.45;
+        margin-bottom: 0.25rem;
+    }
+    li > a:hover h2, li > a:focus-visible h2 {
+        text-decoration: underline;
+        text-underline-offset: 0.2em;
+    }
+    @media (max-width: 720px) {
+        ul {
+            grid-template-columns: minmax(0, 1fr);
+            gap: 1.25rem;
+        }
+        li:first-child h2 {
+            font-size: 1.563rem;
+        }
+    }
+</style>

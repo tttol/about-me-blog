@@ -1,0 +1,191 @@
+---
+import { Image } from 'astro:assets';
+import type { CollectionEntry } from 'astro:content';
+import meImage from '../assets/me.jpg';
+import BaseHead from '../components/BaseHead.astro';
+import Footer from '../components/Footer.astro';
+import FormattedDate from '../components/FormattedDate.astro';
+import PostTags from '../components/PostTags.astro';
+import Header from '../components/Header.astro';
+import { SITE_DESCRIPTION, SITE_TITLE } from '../consts';
+
+interface Props {
+    posts: CollectionEntry<'blog'>[];
+    tag?: string;
+}
+
+const { posts, tag } = Astro.props;
+const title = tag ? `${tag} · ${SITE_TITLE}` : SITE_TITLE;
+const sortedPosts = posts.toSorted((a, b) => b.data.pubDate.localeCompare(a.data.pubDate));
+const postsByYear = Map.groupBy(sortedPosts, post => post.data.pubDate.slice(0, 4));
+---
+
+<!doctype html>
+<html lang="en">
+    <head>
+        <BaseHead title={title} description={SITE_DESCRIPTION} isHome={!tag} />
+        <style>
+            .description {
+                text-align: center;
+                margin-bottom: 2em;
+            }
+            .description p {
+                font-size: 1.5em;
+                color: rgb(var(--black));
+                margin: 0;
+                letter-spacing: 0.05em;
+            }
+            .profile {
+                margin-bottom: 2em;
+                padding: 1.5em;
+                background: linear-gradient(135deg, #1e3a5f, #2a4a7a, #3b5998);
+                border: 2px solid #5b7fc0;
+                border-radius: 12px;
+                box-shadow: 0 6px 20px rgba(59, 89, 152, 0.5);
+                text-align: left;
+            }
+            .profile-row {
+                display: flex;
+                align-items: center;
+                gap: 1em;
+            }
+            .profile-icon {
+                width: 72px;
+                height: 72px;
+                border-radius: 50%;
+                border: 3px solid rgba(var(--gray), 0.5);
+            }
+            .profile-name {
+                margin: 0;
+                font-size: 1.5em;
+                color: rgb(var(--black));
+                font-weight: bold;
+            }
+            .filter {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                justify-content: space-between;
+                gap: 0.75rem;
+            }
+            .filter h1 {
+                margin: 0;
+                font-size: 1.5em;
+                border: none;
+            }
+            .filter a {
+                color: #e1edff;
+            }
+            .year-section {
+                margin-bottom: 2em;
+            }
+            .year-header {
+                font-size: 1.5em;
+                color: rgb(var(--black));
+                margin-bottom: 0.5em;
+            }
+            ul {
+                list-style-type: none;
+                margin: 0;
+                padding: 0;
+                display: flex;
+                flex-direction: column;
+                gap: 1em;
+            }
+            li {
+                position: relative;
+                display: grid;
+                grid-template-columns: max-content minmax(0, 1fr);
+                align-items: baseline;
+                column-gap: 0.75em;
+                padding: 1.2em 1.5em;
+                --tag-margin: 0.55rem 0 0;
+                background: linear-gradient(135deg, rgba(var(--gray-light), 0.6), rgba(var(--gray-light), 0.3));
+                border-radius: 12px;
+                box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+                transition: transform 0.2s ease, box-shadow 0.2s ease;
+            }
+            li:hover {
+                transform: translateY(-2px);
+                box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+            }
+            .title {
+                margin: 0;
+                font-size: 16pt;
+                line-height: 1.4;
+                overflow-wrap: anywhere;
+                border: none;
+            }
+            .title a {
+                color: rgb(var(--black));
+                text-decoration: none;
+            }
+            /* Stretch the article link across the card, below the individual tag links. */
+            .title a::after {
+                content: '';
+                position: absolute;
+                inset: 0;
+                border-radius: 12px;
+            }
+            .date {
+                color: rgb(var(--gray));
+                font-size: 0.875em;
+                font-variant-numeric: tabular-nums;
+            }
+            .title a:hover, .title a:focus-visible {
+                color: var(--accent);
+            }
+            @media (max-width: 540px) {
+                li {
+                    grid-template-columns: minmax(0, 1fr);
+                    row-gap: 0.25rem;
+                    padding: 1rem;
+                }
+                .title {
+                    font-size: 1.125rem;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <Header />
+        <main>
+            <section class="description">
+                <p>tttol's blog</p>
+            </section>
+            <section class="profile">
+                <div class="profile-row">
+                    <Image src={meImage} alt="Toru Takahashi" class="profile-icon" width={64} height={64} />
+                    <p class="profile-name"><a href="https://about-tttol.link">Toru Takahashi</a></p>
+                </div>
+            </section>
+            {tag && (
+                <div class="filter">
+                    <h1>{tag} <small>({posts.length})</small></h1>
+                    <a href="/">Clear filter</a>
+                </div>
+            )}
+            {Array.from(postsByYear, ([year, entries]) => (
+                <section class="year-section">
+                    <h2 class="year-header">{year}</h2>
+                    <ul>
+                        {entries.map(post => (
+                            <li>
+                                <span class="date">
+                                    <FormattedDate date={post.data.pubDate} />
+                                </span>
+                                <div>
+                                    <h3 class="title">
+                                        <a href={`/blog/${post.id}/`}>{post.data.title}</a>
+                                    </h3>
+                                    <PostTags tags={post.data.tags} />
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                </section>
+            ))}
+        </main>
+        <Footer />
+    </body>
+</html>

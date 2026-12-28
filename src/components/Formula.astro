@@ -1,0 +1,21 @@
+---
+import katex from 'katex';
+import 'katex/dist/katex.min.css';
+
+interface Props {
+    tex: string;
+    display?: boolean;
+}
+
+const { tex, display = false } = Astro.props;
+const html = katex.renderToString(tex, { displayMode: display });
+---
+
+<span class:list={{ display }} set:html={html} />
+
+<style>
+    .display {
+        display: block;
+        overflow-x: auto;
+    }
+</style>

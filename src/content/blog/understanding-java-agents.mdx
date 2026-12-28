@@ -1,0 +1,191 @@
+---
+title: "-javaagentに対する自分の理解"
+description: "Javaの-javaagentオプションについて、理解が浅いので深掘りして調べてみました。"
+---
+
+Javaの`-javaagent`オプションについて、理解が浅いので深掘りして調べてみました。
+
+
+# -javaagentオプション
+javaコマンドのオプションの一つです。
+以下のようにjarファイルを指定可能です。
+
+```sh
+❯ java -javaagent:build/libs/javaagentexample-0.0.1-SNAPSHOT.jar \
+    -cp build/classes/java/main com.example.javaagentexample.Main
+```
+
+JavaにおけるAgentとは何かというと、Javaアプリケーション本体に手を加えることなくアプリの挙動を観察・変更できる仕組みです。
+※AIの文脈におけるAgentとは別物なのでご注意を。
+
+具体的には、
+
+- メソッドの実行時間を計測する
+- ログやメトリクスを自動で集める
+- クラスロード時にバイトコードを書き換える
+
+などが可能です。
+
+DatadogやNew RelicなどのJava APMエージェントやOpenTelemetry Java AgentはこのJava Agentの仕組みを利用しています。
+Agentによって、アプリ本体のソースコードを書き換えることなく、ログやメトリクスを収集することが可能になります。
+
+# サンプル
+サンプルコードと一緒にJava Agentの具体的な挙動をみていきましょう。
+以下のリポジトリにまとめました。
+
+https://github.com/tttol/javaagent-example
+
+## Main.java
+シンプルなMainクラスです。
+
+https://github.com/tttol/javaagent-example/blob/main/src/main/java/com/example/javaagentexample/Main.java
+
+実行結果は以下の通り、Hello Worldを出力するだけです。
+
+```sh
+❯ java -cp build/classes/java/main com.example.javaagentexample.Main
+Hello World.
+```
+
+## Agent.java
+次にAgent側のロジックです。
+
+https://github.com/tttol/javaagent-example/blob/main/src/main/java/com/example/javaagentexample/Agent.java
+
+### premain
+-javaagentで渡されたjarファイルの中に実装されたpremain関数が、main関数の前に実行されるようになっています。
+ただし、build.gradleで以下のように`'Premain-Class': 'com.example.javaagentexample.Agent'`を指定する必要があります。
+
+https://github.com/tttol/javaagent-example/blob/main/build.gradle#L34-L43
+
+### MainMessageTransformer (implements ClassFileTransformer)
+ClassFileTransformerインターフェースを実装したクラスは、Mainクラスのバイトコードを書き換えることが可能です。Overrideしたtransformメソッドを用いて、`Hello World`を`Hello Agent`に書き換える処理を実装しています。premainメソッド内でMainMessageTransformerをInstrumentationに登録することで、クラスロード時にバイトコード変換が行われます。
+
+## Agent.javaをビルドする
+-javaagentオプションでAgent.javaを渡すために、Agent.javaをビルドしてjarファイルにします。
+
+```sh
+./gradlew jar
+```
+
+build/libs/javaagentexample-0.0.1-SNAPSHOT.jarが生成されます。
+中身も一応確認しておきましょう。
+
+```sh
+# jarの中身をチェック
+❯ jar tf build/libs/javaagentexample-0.0.1-SNAPSHOT.jar
+META-INF/
+META-INF/MANIFEST.MF
+com/
+com/example/
+com/example/javaagentexample/
+com/example/javaagentexample/Agent$MainMessageTransformer.class
+com/example/javaagentexample/Agent.class
+com/example/javaagentexample/Main.class
+application.properties
+static/
+templates/
+
+# MANIFEST.MFのチェック
+❯ jar xf build/libs/javaagentexample-0.0.1-SNAPSHOT.jar META-INF/MANIFEST.MF
+
+❯ cat META-INF/MANIFEST.MF
+Manifest-Version: 1.0
+Premain-Class: com.example.javaagentexample.Agent
+Can-Redefine-Classes: false
+Can-Retransform-Classes: false
+```
+
+build.gradleで指定した`Premain-Class: com.example.javaagentexample.Agent`がMANIFEST.MFに記載されていることが確認できました。
+
+## Agent込みで実行する
+先ほどビルドしたjarを使って、Mainクラスを実行してみましょう。
+
+```sh
+❯ java -javaagent:build/libs/javaagentexample-0.0.1-SNAPSHOT.jar -cp build/classes/java/main com.example.javaagentexample.Main
+Java Agent started.
+Agent args: <none>
+Main bytecode transformed.
+Hello Agent!
+```
+
+Agent.javaで仕込んだログが表示され、最後のMainクラスの出力が`Hello Agent!`に書き換えられていますね。
+
+## バイトコードのチェック
+Agentはバイトコードを書き換えるとのことなので、一応バイトコードのレベルでチェックしておきます。今回は変換後のクラスファイルを明示的に保存するようにAgent.javaで実装したので、保存したクラスファイルと元のMain.classを比較します。`javap -v` コマンドでバイトコードを確認します。
+
+まずは元のMain.classです。#13,#14でHello Worldが記載されています。
+
+```
+javaagent-example on  main is 📦 v0.0.1-SNAPSHOT via ☕ v25.0.1
+❯ javap -v !$
+javap -v build/classes/java/main/com/example/javaagentexample/Main.class
+Classfile /Users/tttol/Documents/workspace/javaagent-example/build/classes/java/main/com/example/javaagentexample/Main.class
+  Last modified 2026/06/03; size 604 bytes
+  SHA-256 checksum 2ca98e38e51e7103f53547eb3ff29980481d4405d012dfef1e2de2ccc074714f
+  Compiled from "Main.java"
+public class com.example.javaagentexample.Main
+  minor version: 0
+  major version: 69
+  flags: (0x0021) ACC_PUBLIC, ACC_SUPER
+  this_class: #21                         // com/example/javaagentexample/Main
+  super_class: #2                         // java/lang/Object
+  interfaces: 0, fields: 0, methods: 2, attributes: 1
+Constant pool:
+   #1 = Methodref          #2.#3          // java/lang/Object."<init>":()V
+   #2 = Class              #4             // java/lang/Object
+   #3 = NameAndType        #5:#6          // "<init>":()V
+   #4 = Utf8               java/lang/Object
+   #5 = Utf8               <init>
+   #6 = Utf8               ()V
+   #7 = Fieldref           #8.#9          // java/lang/System.out:Ljava/io/PrintStream;
+   #8 = Class              #10            // java/lang/System
+   #9 = NameAndType        #11:#12        // out:Ljava/io/PrintStream;
+  #10 = Utf8               java/lang/System
+  #11 = Utf8               out
+  #12 = Utf8               Ljava/io/PrintStream;
+  #13 = String             #14            // Hello World.
+  #14 = Utf8               Hello World.
+  #15 = Methodref          #16.#17        // java/io/PrintStream.println:(Ljava/lang/String;)V
+(以下略)
+
+```
+
+次にAgent.javaが書き換えた後のMain.classです。
+#13, #14がHello Agent!になってますね。
+
+```
+❯ javap -v !$
+javap -v build/dumped/com/example/javaagentexample/Main.class
+Classfile /Users/tttol/Documents/workspace/javaagent-example/build/dumped/com/example/javaagentexample/Main.class
+  Last modified 2026/06/03; size 604 bytes
+  SHA-256 checksum 7b5e965e6adb9f20d19eeaa14802039956e17bd10b8d139f09276c3d46a98d88
+  Compiled from "Main.java"
+public class com.example.javaagentexample.Main
+  minor version: 0
+  major version: 69
+  flags: (0x0021) ACC_PUBLIC, ACC_SUPER
+  this_class: #21                         // com/example/javaagentexample/Main
+  super_class: #2                         // java/lang/Object
+  interfaces: 0, fields: 0, methods: 2, attributes: 1
+Constant pool:
+   #1 = Methodref          #2.#3          // java/lang/Object."<init>":()V
+   #2 = Class              #4             // java/lang/Object
+   #3 = NameAndType        #5:#6          // "<init>":()V
+   #4 = Utf8               java/lang/Object
+   #5 = Utf8               <init>
+   #6 = Utf8               ()V
+   #7 = Fieldref           #8.#9          // java/lang/System.out:Ljava/io/PrintStream;
+   #8 = Class              #10            // java/lang/System
+   #9 = NameAndType        #11:#12        // out:Ljava/io/PrintStream;
+  #10 = Utf8               java/lang/System
+  #11 = Utf8               out
+  #12 = Utf8               Ljava/io/PrintStream;
+  #13 = String             #14            // Hello Agent!
+  #14 = Utf8               Hello Agent!
+  #15 = Methodref          #16.#17        // java/io/PrintStream.println:(Ljava/lang/String;)V
+(以下略)
+```
+
+# 雑感
+Java Agentについて調べることでDatadogなどのAPMがどうやってメトリクスを収集しているのかが自分の中で少し具体化できたと思います。
