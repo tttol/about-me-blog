@@ -1,0 +1,21 @@
+---
+title: "bitbucket公開鍵認証でパスフレーズの入力を省略する"
+description: "ssh-agentを使ってパスフレーズの入力をgit-bash初回起動時のみ求められるように変更する．"
+---
+
+#備忘録
+ssh-agentを使ってパスフレーズの入力をgit-bash初回起動時のみ求められるように変更する．
+
+「eval 'ssh-agent'」ではなく「eval "$(ssh-agent)"」とする必要がある．ここにハマってしまって中々うまくいかなかったので備忘録として残しておく．
+
+
+```shellsession
+$ eval "$(ssh-agent)"
+Agent pid @@@@
+$ ssh-add ~/.ssh/id_rsa
+Enter passphrase for /c/Users/***/.ssh/id_rsa:
+Identity added: /c/Users/***/.ssh/id_rsa (/c/Users/***/.ssh/id_rsa)
+```
+
+#参考URL
+https://takanosho.wordpress.com/2013/01/11/input-ssh-key-passphrase-only-once-on-git-bash/

@@ -6,7 +6,7 @@ export function remarkMermaid() {
             if (node.lang !== 'mermaid') return;
             parent.children.splice(index, 1, {
                 type: 'html',
-                value: `<div class="mermaid">${node.value}</div>`,
+                value: `<div class="mermaid">${node.value.replaceAll('&', '&amp;').replaceAll('<', '&lt;')}</div>`,
             });
         });
     };

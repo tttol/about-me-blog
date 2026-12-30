@@ -1,0 +1,9 @@
+---
+title: "ThymeleafからJavaのstaticメソッド等を呼び出す"
+description: "ThymeleafからJavaのstaticメソッド等を呼び出す"
+---
+
+こんな感じ
+```html
+< th:block th:text="#{${T(com.example.Hoge).fuga()}}" />
+```

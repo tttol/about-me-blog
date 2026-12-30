@@ -1,0 +1,19 @@
+---
+import type { CollectionEntry } from 'astro:content';
+import ArticleArchive from '../../layouts/ArticleArchive.astro';
+import { getSortedPosts } from '../../utils/blog-posts';
+
+export async function getStaticPaths() {
+    const byTag = new Map<string, CollectionEntry<'blog'>[]>();
+    for (const post of await getSortedPosts()) {
+        for (const tag of new Set(post.data.tags)) {
+            const posts = byTag.get(tag) ?? [];
+            posts.push(post);
+            byTag.set(tag, posts);
+        }
+    }
+    return Array.from(byTag, ([tag, posts]) => ({ params: { tag }, props: { tag, posts } }));
+}
+---
+
+<ArticleArchive {...Astro.props} />
