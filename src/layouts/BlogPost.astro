@@ -118,16 +118,16 @@ const { title, description, pubDate, updatedDate, heroImage, slug, tags } = Astr
 				</div>
 				<div class:list={['prose', { tagged: tags.length > 0 }]}>
 					<div class="title">
-						<div class="date">
-							<FormattedDate date={pubDate} />
-							{
-								updatedDate && (
+						{(pubDate || updatedDate) && (
+							<div class="date">
+								{pubDate && <FormattedDate date={pubDate} />}
+								{updatedDate && (
 									<div class="last-updated-on">
 										Last updated on <FormattedDate date={updatedDate} />
 									</div>
-								)
-							}
-						</div>
+								)}
+							</div>
+						)}
 						<h1>{title}</h1>
 						<PostTags tags={tags} />
 						<hr />

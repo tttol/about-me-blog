@@ -1,4 +1,5 @@
-import { getCollection, render } from 'astro:content';
+import { render } from 'astro:content';
+import { getSortedPosts } from '../utils/blog-posts';
 
 export type SearchArticle = {
     readonly href: string;
@@ -7,9 +8,7 @@ export type SearchArticle = {
 };
 
 export async function GET(): Promise<Response> {
-    const posts = (await getCollection('blog')).sort(
-        (a, b) => b.data.pubDate.localeCompare(a.data.pubDate),
-    );
+    const posts = await getSortedPosts();
     const articles = await Promise.all(posts.map(async (post): Promise<SearchArticle> => {
         const { remarkPluginFrontmatter } = await render(post);
         return {

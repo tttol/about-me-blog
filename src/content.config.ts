@@ -5,7 +5,6 @@ import { glob, type Loader } from 'astro/loaders';
 import { z } from 'astro/zod';
 import dates from './data/pubDate.json';
 import tags from './data/tags.json';
-import { publicationDate } from './utils/publication-date.mjs';
 
 const base = './src/content/blog/';
 const posts = glob({ base, pattern: '**/*.{md,mdx}' });
@@ -23,8 +22,7 @@ const blogLoader: Loader = {
   ...posts,
   async load(context): Promise<void> {
     const directory = fileURLToPath(new URL(base, context.config.root));
-    const previewDate = import.meta.env.DEV ? publicationDate(new Date()) : undefined;
-    const metadata = context.generateDigest({ dates, tags, previewDate });
+    const metadata = context.generateDigest({ dates, tags });
 
     await posts.load({
       ...context,
@@ -33,8 +31,7 @@ const blogLoader: Loader = {
         if (!entry.filePath) throw new Error(`Missing file path for ${entry.id}`);
         const path = relative(directory, entry.filePath).split(sep).join('/');
         const key = path.replace(/\.mdx?$/, '');
-        const pubDate = publicationDates.get(key) ?? previewDate;
-        if (!pubDate) throw new Error(`Missing publication date for ${key} in pubDate.json`);
+        const pubDate = publicationDates.get(key);
         return context.parseData({
           ...entry,
           data: { ...entry.data, pubDate, tags: postTags.get(key) ?? [] },
@@ -49,7 +46,7 @@ const blog = defineCollection({
   schema: ({ image }) => z.object({
     title: z.string(),
     description: z.string(),
-    pubDate: dateSchema,
+    pubDate: dateSchema.optional(),
     tags: tagSchema,
     updatedDate: z.string().optional(),
     heroImage: image().optional(),

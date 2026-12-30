@@ -16,8 +16,7 @@ interface Props {
 
 const { posts, tag } = Astro.props;
 const title = tag ? `${tag} · ${SITE_TITLE}` : SITE_TITLE;
-const sortedPosts = posts.toSorted((a, b) => b.data.pubDate.localeCompare(a.data.pubDate));
-const postsByYear = Map.groupBy(sortedPosts, post => post.data.pubDate.slice(0, 4));
+const postsByYear = Map.groupBy(posts, post => post.data.pubDate?.slice(0, 4));
 ---
 
 <!doctype html>
@@ -105,6 +104,9 @@ const postsByYear = Map.groupBy(sortedPosts, post => post.data.pubDate.slice(0, 
                 box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
                 transition: transform 0.2s ease, box-shadow 0.2s ease;
             }
+            li > div:only-child {
+                grid-column: 1 / -1;
+            }
             li:hover {
                 transform: translateY(-2px);
                 box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
@@ -167,13 +169,15 @@ const postsByYear = Map.groupBy(sortedPosts, post => post.data.pubDate.slice(0, 
             )}
             {Array.from(postsByYear, ([year, entries]) => (
                 <section class="year-section">
-                    <h2 class="year-header">{year}</h2>
+                    {year && <h2 class="year-header">{year}</h2>}
                     <ul>
                         {entries.map(post => (
                             <li>
-                                <span class="date">
-                                    <FormattedDate date={post.data.pubDate} />
-                                </span>
+                                {post.data.pubDate && (
+                                    <span class="date">
+                                        <FormattedDate date={post.data.pubDate} />
+                                    </span>
+                                )}
                                 <div>
                                     <h3 class="title">
                                         <a href={`/blog/${post.id}/`}>{post.data.title}</a>
