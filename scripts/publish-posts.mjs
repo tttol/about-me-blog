@@ -2,19 +2,28 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { recordPublicationDates } from './publication-dates.mjs';
 
-const { before, after, repository } = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
-if (![before, after].every(sha => typeof sha === 'string' && /^[a-f0-9]{40}$/.test(sha))
-    || !Number.isSafeInteger(repository?.pushed_at)) {
-  throw new Error('Expected GitHub push revisions and a Unix push timestamp');
-}
-
-// Compare the whole main update, including all commits in a merge or direct push.
-const changes = execFileSync('git', [
-  'diff', '--name-status', '-z', '--find-renames', '--diff-filter=AR',
-  '--relative=src/content/blog', before, after, '--', 'src/content/blog/',
-], { encoding: 'utf8' });
-
 const path = 'src/data/pubDate.json';
 const dates = JSON.parse(readFileSync(path, 'utf8'));
-const updated = recordPublicationDates(dates, changes, new Date(repository.pushed_at * 1000));
+const blog = 'src/content/blog';
+const history = ['--first-parent', '--find-renames', '--diff-filter=AR'];
+
+// The original registry covers earlier history, including posts since removed.
+const baseline = execFileSync('git', [
+  'log', '--first-parent', '--diff-filter=A', '-1', '--format=%H', '--', path,
+], { encoding: 'utf8' }).trim();
+if (!baseline) throw new Error('Publication dates require the full Git history');
+
+// Replay the mainline so a merged post gets the merge time, even on later builds.
+const revisions = execFileSync('git', [
+  'log', ...history, '--reverse', '--format=%H %ct', `${baseline}..HEAD`, '--', blog,
+], { encoding: 'utf8' }).trim().split('\n').filter(Boolean);
+
+const updated = revisions.reduce((registry, revision) => {
+  const [sha, seconds] = revision.split(' ');
+  const changes = execFileSync('git', [
+    'show', ...history, '--format=', '--name-status', '-z', `--relative=${blog}`, sha, '--', blog,
+  ], { encoding: 'utf8' });
+  return recordPublicationDates(registry, changes, new Date(Number(seconds) * 1000));
+}, dates);
+
 writeFileSync(path, JSON.stringify(updated, null, 2) + '\n');

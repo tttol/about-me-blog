@@ -20,16 +20,19 @@ Run `npm run dev` to preview an unpublished post without a publication date.
 
 ## Publish
 
-When a PR merges or you push directly to `main`, GitHub Actions records the push
-time in Japan (JST) for each new post in [pubDate.json](src/data/pubDate.json).
-The workflow commits only the registry and requires permission to push to `main`.
+GitHub Actions generates [pubDate.json](src/data/pubDate.json) in the build
+workspace from the first-parent history of `main`. New posts use the commit time
+of the merge that introduced them, in Japan (JST). Existing registry dates take
+priority. The workflow does not push changes back to the repository.
 Keep `pubDate` out of MDX frontmatter.
 
 Keys are paths relative to `src/content/blog/` without the file extension.
 For example, `notes/hello.mdx` uses `notes/hello`. Dates are ISO 8601 timestamps
 with a `+09:00` offset. Historical date-only values retain their original precision.
 Edits and Git-detected renames preserve publication dates. If a rename also
-rewrites most of a post, move its JSON key in the same PR to retain its date.
+rewrites most of a post, set the original date under the new key in the same PR.
 
-Posts missing from the registry appear after dated posts without a publication date in both development and production.
+Local builds display posts missing from the registry last, without dates.
+To reproduce deployment dates, run `node scripts/publish-posts.mjs` in a full
+checkout of `main` before building. This updates the local registry.
 Run `node --test scripts/publish-posts.test.mjs` to test the date rules.
