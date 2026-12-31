@@ -192,6 +192,11 @@ hr {
 	main {
 		padding: 1em;
 	}
+	.github-code-scroll pre {
+		font-size: 1em;
+		-webkit-text-size-adjust: 100%;
+		text-size-adjust: 100%;
+	}
 	h1 {
 		font-size: 22pt;
 	}
